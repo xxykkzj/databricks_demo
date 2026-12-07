@@ -59,6 +59,9 @@ scale for status.
   - The list starts in the first viewport, ordered open first, with the reason in words on each row.
   - The detail panel is sticky beside the list.
   - Filters, sort and the selected event live in the URL.
+  - **Close & notify (2026-12-07):** below the report, the regulator-correspondence section —
+    per-event editable template with `{variable}` chips and a live preview, the one-action
+    send button, and the generated letter rendered in the same PDF.js viewer.
 - **Documents:** the live volume list, with the viewer beside it.
 
 ## Motion

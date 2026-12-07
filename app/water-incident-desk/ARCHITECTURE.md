@@ -1,5 +1,19 @@
 # Incident & Report Desk (`water-incident-desk`): architecture
 
+> **Status: v3, 2026-12-07 (environment rebuild + letters).** The lab this v2 doc was written for is
+> gone; the demo was rebuilt in one workspace (see the repo root's `docs/REBUILD_GUIDE.md` status
+> note for how). Environment mapping: catalog `adllabs_096` → `workspace` (desk views in
+> `workspace.incident_desk`), `workshop_demo.water_utilities` → `workspace.water_utilities`,
+> `adllabs_096.water_utilities_medallion` → `workspace.water_utilities_medallion`, warehouse
+> `ace3100edf02c9ff` → `fb80e211a049b40e`, PDFs under `/Volumes/workspace/water_utilities/raw`.
+> Identities: the workshop roles (attendee, Genie Code, DE subagent, build identity) are now one
+> user plus the app's service principal, so sections 4 and 8–10 are historical. New in v3: the
+> **regulator-letters Close & Notify** slice (sections 6 and 7); Lakebase endpoint
+> `projects/water-incident-desk/branches/production/endpoints/primary`; a bun-based UI build
+> (`vite.config.ts`) for hosts without a working node. The app is live at
+> https://water-incident-desk-7474649423114042.aws.databricksapps.com, with status writes and
+> Close & Notify letters verified end-to-end (2026-12-07).
+
 > **Status: v2, 2026-11-17.** The attendee approved v1 (D1 to D7). v2 adds D8 to D12 after
 > Genie Code reviewed v1, with three changes:
 > - overflows are grouped by storm;

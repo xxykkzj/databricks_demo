@@ -1,5 +1,12 @@
 # Rebuild guide: Torrens Gulf Water demo in a new Databricks environment
 
+> **Status: executed 2026-12-07 in this workspace** (catalog `workspace`, SQL warehouse `fb80e211a049b40e`). Deviations from the plan below:
+>
+> * **Step 0 was never done — the lab was already gone.** The 22 tables were regenerated from scratch with `data/generate_mock_data.py` (planted signals preserved: DMA-ADS-007 leak alert from 2025-07-04, 43 major breaks, 53 storms, 76 chlorine cases, 56 documents), not imported from Parquet. The `checks/` queries and the desk acceptance checks passed with the expected outcomes during the rebuild.
+> * **App deploy:** the Apps REST API (snapshot from a deploy-tree copy, `~/app-deploy/water-incident-desk`) instead of `apx build` + `databricks bundle deploy` — the apx CLI is not available in this workspace. The UI builds with **bun + `vite.config.ts`** (`bun node_modules/typescript/bin/tsc --noEmit`, `bun node_modules/vite/bin/vite.js build`) because the compute's `node` binary is x86-64 on an arm host.
+> * **Lakebase:** project `water-incident-desk`, branch `production`, database `databricks-postgres`. The app's `app.yml` must declare `LAKEBASE_ENDPOINT: valueFrom: postgres` or the app starts with status saving silently disabled.
+> * **New since the rebuild:** the regulator-letters Close & Notify slice in the app (see `app/water-incident-desk/ARCHITECTURE.md`, sections 6–7).
+
 This guide recreates everything in this repo (mock data, medallion pipeline, incident desk views, dashboard, Genie Agents and the Incident & Report Desk app) in a different Databricks workspace. It was written on 2026-11-17, before the original lab workspace (catalog `adllabs_096`) shut down.
 
 Build order matters because each layer reads the one before it:

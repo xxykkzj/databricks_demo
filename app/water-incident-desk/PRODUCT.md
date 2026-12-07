@@ -32,7 +32,7 @@ record, because every report holds facts no table has.
 - **Data:** synthetic data for Torrens Gulf Water Corporation, a fictional utility in real South
   Australian places, running 1 Jan 2025 to 12 Nov 2026. "Recent" is anchored to the last day of data,
   never to today.
-- **PDFs:** they land in `/Volumes/workshop_demo/water_utilities/raw/`. Some are not indexed yet.
+- **PDFs:** they land in `/Volumes/workspace/water_utilities/raw/`. Some are not indexed yet.
 - **Genie One:** the attendee's business-context chat. It reads the same views.
 
 ## Capabilities and Constraints
@@ -42,6 +42,10 @@ record, because every report holds facts no table has.
   alerts (from the gold layer).
 - **Statuses:** Open → In review → Actioned → Closed, with owner, note and regulator-notified date, saved
   to Lakebase with an append-only history.
+- **Close & notify:** one action closes the incident and generates the regulator notification letter — a
+  per-event editable template with placeholders filled from the event (type, place, impact, owner,
+  regulator, notified date), rendered to PDF and stored linked to the incident as the closure record.
+  Unknown placeholders are rejected before sending, so a letter is never half-filled.
 - **Assumption:** regulators are SA Health for drinking water (Safe Drinking Water Act 2011), EPA SA for overflows (Environment Protection Act 1993) and ESCOSA for major water main breaks (it licenses water operators under the Water Industry Act 2012 and reports break performance). This is not data.
 
 ## Evidence on Hand
