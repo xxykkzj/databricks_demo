@@ -45,6 +45,7 @@ export interface EventDetailOut {
     facts: Fact[];
     history: HistoryOut[];
     items: EventItem[];
+    letters: LetterOut[];
     queries: QueryOut[];
     series: SeriesOut | null;
     status_note: string | null;
@@ -563,5 +564,121 @@ export function useVersionSuspense<TData = {
         queryKey: versionKey(),
         queryFn: ()=>version(),
         ...options?.query
+    });
+}
+export interface LetterOut {
+    created_at: string;
+    created_by: string;
+    event_id: string;
+    event_type: "major_break" | "overflow_storm" | "low_chlorine" | "leak_alert";
+    letter_id: string;
+    regulator: string | null;
+    size_bytes: number;
+    status_saved: "Open" | "In review" | "Actioned" | "Closed";
+    title: string;
+}
+export interface LetterPreviewOut {
+    template: string;
+    variables: Record<string, string>;
+    variable_help: Record<string, string>;
+}
+export interface LetterIn {
+    expected_version: number;
+    note?: string | null;
+    owner?: string | null;
+    regulator_notified_on?: string | null;
+    request_id: string;
+    template?: string | null;
+}
+export interface CloseWithLetterOut {
+    event: EventOut;
+    letter: LetterOut;
+}
+export interface GetLetterPreviewParams {
+    event_type: "major_break" | "overflow_storm" | "low_chlorine" | "leak_alert";
+    event_id: string;
+}
+export const getLetterPreview = async (params: GetLetterPreviewParams, options?: RequestInit): Promise<{
+    data: LetterPreviewOut;
+}> =>{
+    const res = await fetch(`/api/events/${params.event_type}/${encodeURIComponent(params.event_id)}/letter`, {
+        ...options,
+        method: "GET"
+    });
+    if (!res.ok) {
+        const body = await res.text();
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(body);
+        } catch  {
+            parsed = body;
+        }
+        throw new ApiError(res.status, res.statusText, parsed);
+    }
+    return {
+        data: await res.json()
+    };
+};
+export const getLetterPreviewKey = (params: GetLetterPreviewParams)=>{
+    return [
+        "/api/events/{event_type}/{event_id}/letter",
+        params
+    ] as const;
+};
+export function useGetLetterPreview<TData = {
+    data: LetterPreviewOut;
+}>(options: {
+    params: GetLetterPreviewParams;
+    query?: Omit<UseQueryOptions<{
+        data: LetterPreviewOut;
+    }, ApiError, TData>, "queryKey" | "queryFn">;
+}) {
+    return useQuery({
+        queryKey: getLetterPreviewKey(options.params),
+        queryFn: ()=>getLetterPreview(options.params),
+        ...options?.query
+    });
+}
+export interface CloseWithLetterParams {
+    event_type: "major_break" | "overflow_storm" | "low_chlorine" | "leak_alert";
+    event_id: string;
+}
+export const closeWithLetter = async (params: CloseWithLetterParams, data: LetterIn, options?: RequestInit): Promise<{
+    data: CloseWithLetterOut;
+}> =>{
+    const res = await fetch(`/api/events/${params.event_type}/${encodeURIComponent(params.event_id)}/letter`, {
+        ...options,
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            ...options?.headers
+        },
+        body: JSON.stringify(data)
+    });
+    if (!res.ok) {
+        const body = await res.text();
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(body);
+        } catch  {
+            parsed = body;
+        }
+        throw new ApiError(res.status, res.statusText, parsed);
+    }
+    return {
+        data: await res.json()
+    };
+};
+export function useCloseWithLetter(options?: {
+    mutation?: UseMutationOptions<{
+        data: CloseWithLetterOut;
+    }, ApiError, {
+        params: CloseWithLetterParams;
+        data: LetterIn;
+    }>;
+}) {
+    return useMutation({
+        mutationFn: (vars)=>closeWithLetter(vars.params, vars.data),
+        ...options?.mutation
     });
 }

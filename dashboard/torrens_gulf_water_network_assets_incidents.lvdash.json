@@ -9,7 +9,7 @@
         "  round(100 * sum(nrw_ml) / sum(inflow_ml), 2) AS network_nrw_pct,\n",
         "  count_if(leak_alert) AS dma_alert_days\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_dma_nrw_daily\n",
+        "  workspace.water_utilities_medallion.gold_dma_nrw_daily\n",
         "GROUP BY\n",
         "  1\n",
         "ORDER BY\n",
@@ -32,7 +32,7 @@
         "    1\n",
         "  ) AS pct_on_hot_dry_days\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_main_break_risk\n",
+        "  workspace.water_utilities_medallion.gold_main_break_risk\n",
         "GROUP BY\n",
         "  ALL"
       ]
@@ -45,7 +45,7 @@
         "  SELECT\n",
         "    max(obs_date) d\n",
         "  FROM\n",
-        "    adllabs_096.water_utilities_medallion.gold_dma_nrw_daily\n",
+        "    workspace.water_utilities_medallion.gold_dma_nrw_daily\n",
         ")\n",
         "SELECT\n",
         "  n.dma_id,\n",
@@ -63,8 +63,8 @@
         "    END\n",
         "  ) AS leak_alert_now\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_dma_nrw_daily n\n",
-        "    JOIN adllabs_096.water_utilities_medallion.silver_dim_dma d\n",
+        "  workspace.water_utilities_medallion.gold_dma_nrw_daily n\n",
+        "    JOIN workspace.water_utilities_medallion.silver_dim_dma d\n",
         "      ON d.dma_id = n.dma_id\n",
         "    CROSS JOIN last_day l\n",
         "WHERE\n",
@@ -86,13 +86,13 @@
         "  mnf_vs_peer_ratio_14d,\n",
         "  leak_alert\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_dma_nrw_daily\n",
+        "  workspace.water_utilities_medallion.gold_dma_nrw_daily\n",
         "WHERE\n",
         "  dma_id IN (\n",
         "    SELECT DISTINCT\n",
         "      dma_id\n",
         "    FROM\n",
-        "      adllabs_096.water_utilities_medallion.gold_dma_nrw_daily\n",
+        "      workspace.water_utilities_medallion.gold_dma_nrw_daily\n",
         "    WHERE\n",
         "      leak_alert\n",
         "  )\n",
@@ -115,7 +115,7 @@
         "  recycled_water_supplied_ml,\n",
         "  avg_rainfall_mm\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_operations_daily\n",
+        "  workspace.water_utilities_medallion.gold_operations_daily\n",
         "ORDER BY\n",
         "  obs_date"
       ]
@@ -141,7 +141,7 @@
         "  latitude,\n",
         "  longitude\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_main_break_risk\n",
+        "  workspace.water_utilities_medallion.gold_main_break_risk\n",
         "WHERE\n",
         "  risk_tier = 'High'\n",
         "ORDER BY\n",
@@ -157,7 +157,7 @@
         "  count(*) AS segments,\n",
         "  round(sum(breaks_total) / sum(length_m / 1000.0) / max(years_observed), 2) AS breaks_per_km_yr\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_main_break_risk\n",
+        "  workspace.water_utilities_medallion.gold_main_break_risk\n",
         "GROUP BY\n",
         "  risk_tier"
       ]
@@ -178,7 +178,7 @@
         "  sum(concession_bills) AS concession_bills,\n",
         "  round(sum(est_meter_unregistered_kl), 0) AS est_meter_unregistered_kl\n",
         "FROM\n",
-        "  adllabs_096.water_utilities_medallion.gold_customer_billing_quarterly\n",
+        "  workspace.water_utilities_medallion.gold_customer_billing_quarterly\n",
         "GROUP BY\n",
         "  ALL"
       ]
@@ -201,7 +201,7 @@
         "  suggested_status,\n",
         "  suggested_reason\n",
         "FROM\n",
-        "  adllabs_096.default.incident_events\n",
+        "  workspace.incident_desk.incident_events\n",
         "ORDER BY event_date DESC"
       ]
     },
@@ -213,14 +213,14 @@
         "  SELECT\n",
         "    max(obs_date) d\n",
         "  FROM\n",
-        "    adllabs_096.water_utilities_medallion.gold_dma_nrw_daily\n",
+        "    workspace.water_utilities_medallion.gold_dma_nrw_daily\n",
         ")\n",
         "SELECT\n",
         "  (\n",
         "    SELECT\n",
         "      count(*)\n",
         "    FROM\n",
-        "      adllabs_096.water_utilities_medallion.gold_dma_nrw_daily n\n",
+        "      workspace.water_utilities_medallion.gold_dma_nrw_daily n\n",
         "        JOIN last_day l\n",
         "          ON n.obs_date = l.d\n",
         "    WHERE\n",
@@ -230,7 +230,7 @@
         "    SELECT\n",
         "      round(100 * sum(nrw_ml) / sum(inflow_ml), 2)\n",
         "    FROM\n",
-        "      adllabs_096.water_utilities_medallion.gold_dma_nrw_daily n,\n",
+        "      workspace.water_utilities_medallion.gold_dma_nrw_daily n,\n",
         "      last_day l\n",
         "    WHERE\n",
         "      n.obs_date > date_sub(l.d, 28)\n",
@@ -239,7 +239,7 @@
         "    SELECT\n",
         "      count(*)\n",
         "    FROM\n",
-        "      adllabs_096.water_utilities_medallion.gold_main_break_risk\n",
+        "      workspace.water_utilities_medallion.gold_main_break_risk\n",
         "    WHERE\n",
         "      risk_tier = 'High'\n",
         "  ) AS high_risk_segments,\n",
@@ -247,7 +247,7 @@
         "    SELECT\n",
         "      round(urban_storage_level_pct, 1)\n",
         "    FROM\n",
-        "      adllabs_096.water_utilities_medallion.gold_operations_daily\n",
+        "      workspace.water_utilities_medallion.gold_operations_daily\n",
         "    ORDER BY\n",
         "      obs_date DESC\n",
         "    LIMIT 1\n",
@@ -256,7 +256,7 @@
         "    SELECT\n",
         "      count(*)\n",
         "    FROM\n",
-        "      adllabs_096.default.incident_events\n",
+        "      workspace.incident_desk.incident_events\n",
         "    WHERE\n",
         "      suggested_status = 'Open'\n",
         "  ) AS open_register_events,\n",
@@ -264,7 +264,7 @@
         "    SELECT\n",
         "      max(obs_date)\n",
         "    FROM\n",
-        "      adllabs_096.water_utilities_medallion.gold_dma_nrw_daily\n",
+        "      workspace.water_utilities_medallion.gold_dma_nrw_daily\n",
         "  ) AS data_as_of"
       ]
     }
@@ -705,7 +705,10 @@
             "spec": {
               "frame": {
                 "showTitle": true,
-                "title": "DMA-ADS-007 NRW % vs peer median"
+                "title": {
+                  "value": "DMA-ADS-007 NRW % vs peer median",
+                  "fields": []
+                }
               },
               "version": 3,
               "widgetType": "line",
@@ -1958,14 +1961,23 @@
                       "expression": "`suggested_reason`"
                     }
                   ],
-                  "disaggregated": true
+                  "disaggregated": true,
+                  "orders": [
+                    {
+                      "direction": "DESC",
+                      "expression": "`event_type`"
+                    }
+                  ]
                 }
               }
             ],
             "spec": {
               "frame": {
                 "showTitle": true,
-                "title": "Incident register"
+                "title": {
+                  "value": "Incident register",
+                  "fields": []
+                }
               },
               "version": 2,
               "widgetType": "table",
@@ -1997,6 +2009,14 @@
                   },
                   {
                     "fieldName": "suggested_reason"
+                  }
+                ],
+                "rowOrder": [
+                  {
+                    "by": "column-reversed",
+                    "field": {
+                      "index": 1
+                    }
                   }
                 ]
               },

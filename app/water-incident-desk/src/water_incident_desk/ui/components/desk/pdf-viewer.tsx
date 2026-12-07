@@ -11,14 +11,17 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 type Load = { state: "loading" } | { state: "ready"; pdf: PDFDocumentProxy } | { state: "error"; message: string };
 
 /**
- * Renders a PDF from the raw volume into the page with PDF.js, one canvas per page,
- * fitted to the panel width. "Open" falls back to the browser's own viewer.
+ * Renders a PDF into the page with PDF.js, one canvas per page, fitted to the
+ * panel width. Source is either a raw-volume path (served by /api/documents/pdf)
+ * or a direct url (e.g. a generated regulator letter). "Open" falls back to the
+ * browser's own viewer.
  */
-export function PdfViewer({ path, title }: { path: string; title?: string | null }) {
+export function PdfViewer({ path, title, url }: { path?: string; title?: string | null; url?: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [width, setWidth] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
-  const fileName = path.split("/").pop() ?? path;
+  const src = url ?? pdfUrl(path ?? "");
+  const fileName = url ? url.split("/").pop() ?? url : path?.split("/").pop() ?? "document";
 
   useEffect(() => {
     const el = frame.current;
@@ -31,7 +34,7 @@ export function PdfViewer({ path, title }: { path: string; title?: string | null
   useEffect(() => {
     let cancelled = false;
     setLoad({ state: "loading" });
-    const task = getDocument({ url: pdfUrl(path), withCredentials: true });
+    const task = getDocument({ url: src, withCredentials: true });
     task.promise.then(
       (pdf) => (cancelled ? void pdf.destroy() : setLoad({ state: "ready", pdf })),
       (error: unknown) =>
@@ -45,7 +48,7 @@ export function PdfViewer({ path, title }: { path: string; title?: string | null
       cancelled = true;
       void task.destroy();
     };
-  }, [path]);
+  }, [src]);
 
   return (
     <figure className="overflow-hidden rounded-md border bg-card">
@@ -60,7 +63,7 @@ export function PdfViewer({ path, title }: { path: string; title?: string | null
           </span>
         ) : null}
         <a
-          href={pdfUrl(path)}
+          href={src}
           target="_blank"
           rel="noreferrer"
           className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-foreground underline-offset-2 hover:bg-accent hover:underline"

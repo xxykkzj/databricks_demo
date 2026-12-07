@@ -122,7 +122,7 @@ and types. A change goes through Claude Code, never directly.
 | `doc_id`, `doc_path` | STRING | the one linked PDF; null for storms (their PDFs are per overflow, in `overflow_storm_members`) and for leaks |
 | `docs_on_file`, `docs_expected` | INT | reports on file / reports due: 1/1 or 0/1 for a break or chlorine case, n/m for a storm, 0/0 for a leak |
 | `report_on_file` | BOOLEAN | `docs_expected > 0` and every expected report is on file |
-| `regulator` | STRING | `SA Health` (chlorine) · `EPA SA` (storms) · null (assumption A3) |
+| `regulator` | STRING | `SA Health` (chlorine) · `EPA SA` (storms) · `ESCOSA` (main breaks, assumption A3) |
 | `suggested_status`, `suggested_reason` | STRING | derived status and plain-English reason (5.3) |
 
 ### 5.3 Business rules
@@ -233,6 +233,23 @@ CREATE TABLE IF NOT EXISTS incident_desk.event_status_history ( -- append-only a
 );
 CREATE INDEX IF NOT EXISTS event_status_history_event_idx
   ON incident_desk.event_status_history (event_type, event_id, changed_at DESC);
+
+CREATE TABLE IF NOT EXISTS incident_desk.regulator_letters (   -- close & notify: one row per letter
+  letter_id      uuid PRIMARY KEY,                           -- = the close request_id (idempotent)
+  event_type     text NOT NULL,
+  event_id       text NOT NULL,
+  title          text NOT NULL,
+  regulator      text,
+  template       text NOT NULL,                            -- snapshot of the wording used
+  variables      jsonb NOT NULL,                           -- snapshot of the values that filled it
+  status_saved   text NOT NULL,
+  pdf            bytea NOT NULL,                           -- the rendered letter (fpdf2, ~2 KB)
+  size_bytes     integer NOT NULL,
+  created_by     text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS regulator_letters_event_idx
+  ON incident_desk.regulator_letters (event_type, event_id, created_at DESC);
 ```
 
 **Write semantics.** One transaction does three things:
@@ -255,6 +272,9 @@ APX: FastAPI + Pydantic backend, React + TanStack Router + shadcn UI, client gen
 | PUT | `/api/events/{event_type}/{event_id}/status` | `updateEventStatus` | Lakebase write (section 6) |
 | GET | `/api/documents` | `listDocuments` | live listing of `raw/**` merged with `incident_documents`; PDFs with no index row are flagged "not indexed" |
 | GET | `/api/documents/pdf?path=…` | `getDocumentPdf` | the file's bytes (`application/pdf`), rendered in the page with PDF.js |
+| GET | `/api/events/{event_type}/{event_id}/letter` | `getLetterPreview` | the default letter template plus this event's variable values, for the editor and preview |
+| POST | `/api/events/{event_type}/{event_id}/letter` | `closeWithLetter` | one action: fills the template, renders the letter (fpdf2), saves status **Closed** (section 6 semantics) and stores the letter; same `request_id` replay = same letter |
+| GET | `/api/letters/{letter_id}/pdf` | `getLetterPdf` | the stored letter's bytes (`application/pdf`), rendered with the same PDF.js viewer |
 
 **Rules:**
 - **SQL:** parameterised statements only, never IDs formatted into strings. Each panel has "Show the query", so the SQL stays visible.
@@ -262,6 +282,18 @@ APX: FastAPI + Pydantic backend, React + TanStack Router + shadcn UI, client gen
 - **Screens:** Dashboard `/`, Register `/events` with a side panel (record facts, status form, history, PDF), Documents `/documents`.
 - **Config:** `databricks.yml` resources are `sql-warehouse` (`ace3100edf02c9ff`, CAN_USE) and `postgres` (branch and database from section 6, CAN_CONNECT_AND_CREATE). `app.yml` reads `WAREHOUSE_ID` from `sql-warehouse` and `LAKEBASE_ENDPOINT` from `postgres`.
 - **Ship:** `apx dev check`, then `apx build`, then deploy only with the workshop deploy tool.
+
+**Close & notify (letters).** When an event has a regulator, the detail panel offers one action:
+fill the letter template with this event's variables (`{incident_type}`, `{event_id}`, `{event_date}`,
+`{title}`, `{place}`, `{impact}`, `{owner}`, `{regulator}`, `{regulator_notified_on}`,
+`{docs_on_file}`, `{docs_expected}`), render it server-side to PDF (fpdf2, pure Python, ASCII-safe
+conversion), save the status `Closed` with owner/note/notified-date, and store the letter linked to
+the event in `regulator_letters` — the closure record. The template is editable per event in the
+UI with a variable picker and live preview; unknown placeholders are rejected before sending
+(client and server), so a letter can never be generated half-filled. The letters appear in the
+event's "Regulator correspondence" section, viewable in the same PDF.js viewer. Storing letters as
+`bytea` in Postgres (not the read-only raw volume) keeps letter serving out of the volume path and
+does not touch acceptance check C9.
 
 ## 8. Team and reporting back
 
@@ -341,7 +373,7 @@ warehouse `ace3100edf02c9ff`. Section 4's hard rules apply. T1–T4 and T6 are d
 **Assumptions.**
 - **A1:** the data is synthetic, so every status starts as a suggestion.
 - **A2:** one notice covers its DMA for one summer.
-- **A3:** the regulators are SA Health for drinking water and EPA SA for overflows. This is a domain assumption, not data.
+- **A3:** the regulators are SA Health for drinking water (Safe Drinking Water Act 2011), EPA SA for overflows (Environment Protection Act 1993) and ESCOSA for major water main breaks. ESCOSA, the Essential Services Commission of South Australia, licenses water industry operators under the Water Industry Act 2012 and publicly reports service performance including water main breaks, so a major break (a network-reliability event) is ESCOSA's lane. This is a domain assumption, not data.
 - **A4:** the leak-loss figure is an estimate (inflow × NRW points above peer median).
 
 ## 12. Known data quirks

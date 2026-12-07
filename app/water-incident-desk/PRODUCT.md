@@ -42,7 +42,7 @@ record, because every report holds facts no table has.
   alerts (from the gold layer).
 - **Statuses:** Open → In review → Actioned → Closed, with owner, note and regulator-notified date, saved
   to Lakebase with an append-only history.
-- **Assumption:** regulators are SA Health for drinking water and EPA SA for overflows. This is not data.
+- **Assumption:** regulators are SA Health for drinking water (Safe Drinking Water Act 2011), EPA SA for overflows (Environment Protection Act 1993) and ESCOSA for major water main breaks (it licenses water operators under the Water Industry Act 2012 and reports break performance). This is not data.
 
 ## Evidence on Hand
 

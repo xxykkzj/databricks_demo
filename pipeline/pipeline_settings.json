@@ -14,7 +14,7 @@
   "development": false,
   "photon": true,
   "channel": "CURRENT",
-  "catalog": "adllabs_096",
+  "catalog": "workspace",
   "serverless": true,
   "root_path": "/Users/labuser+106@awsbricks.com/water_utilities_medallion_840b3fd7"
 }

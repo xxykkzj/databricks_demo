@@ -154,6 +154,7 @@ class EventDetailOut(BaseModel):
     series: SeriesOut | None
     items: list[EventItem]
     history: list[HistoryOut]
+    letters: list["LetterOut"]
     status_saving: bool
     status_note: str | None
     queries: list[QueryOut]
@@ -167,6 +168,44 @@ class StatusIn(BaseModel):
     accepted_suggestion: bool = False
     expected_version: int = Field(ge=0)
     request_id: UUID
+
+
+class LetterOut(BaseModel):
+    """A regulator letter linked to an incident; the PDF is fetched by id."""
+
+    letter_id: UUID
+    event_type: EventType
+    event_id: str
+    title: str
+    regulator: str | None
+    status_saved: Status
+    size_bytes: int
+    created_by: str
+    created_at: str
+
+
+class LetterPreviewOut(BaseModel):
+    """The default template plus this event's variable values, for the editor and preview."""
+
+    template: str
+    variables: dict[str, str]
+    variable_help: dict[str, str]
+
+
+class LetterIn(BaseModel):
+    """Close & notify: save Closed with these details and generate the letter in one action."""
+
+    owner: str | None = Field(default=None, max_length=80)
+    note: str | None = Field(default=None, max_length=2000)
+    regulator_notified_on: date | None = None
+    template: str | None = Field(default=None, max_length=8000)
+    expected_version: int = Field(ge=0)
+    request_id: UUID
+
+
+class CloseWithLetterOut(BaseModel):
+    event: EventOut
+    letter: LetterOut
 
 
 class DocumentOut(BaseModel):

@@ -17,10 +17,10 @@ from databricks.sdk.service.sql import (
     StatementState,
 )
 
-WAREHOUSE_ID = os.environ.get("WAREHOUSE_ID", "ace3100edf02c9ff")
-SRC = "workshop_demo.water_utilities"  # demo data, read in place, never written
-DESK = "adllabs_096.default"  # the desk's views (ARCHITECTURE.md section 5)
-GOLD = "adllabs_096.water_utilities_medallion"  # the attendee's gold layer, read only (section 5.6)
+WAREHOUSE_ID = os.environ.get("WAREHOUSE_ID", "fb80e211a049b40e")
+SRC = "workspace.water_utilities"  # demo data, read in place, never written
+DESK = "workspace.incident_desk"  # the desk's views (ARCHITECTURE.md section 5)
+GOLD = "workspace.water_utilities_medallion"  # the attendee's gold layer, read only (section 5.6)
 
 _TTL_S = 300
 _POLL_LIMIT_S = 120

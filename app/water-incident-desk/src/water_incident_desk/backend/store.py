@@ -21,6 +21,7 @@ from databricks.sdk import WorkspaceClient
 from fastapi import FastAPI, Request
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from .core import logger
@@ -61,6 +62,24 @@ CREATE TABLE IF NOT EXISTS incident_desk.event_status_history (
 
 CREATE INDEX IF NOT EXISTS event_status_history_event_idx
   ON incident_desk.event_status_history (event_type, event_id, changed_at DESC);
+
+CREATE TABLE IF NOT EXISTS incident_desk.regulator_letters (
+  letter_id    uuid PRIMARY KEY,  -- the save's request_id, so a retried close&notify is one letter
+  event_type   text NOT NULL CHECK (event_type IN ('major_break','overflow_storm','low_chlorine','leak_alert')),
+  event_id     text NOT NULL,
+  title        text NOT NULL,
+  regulator    text,
+  template     text NOT NULL,
+  variables    jsonb NOT NULL,
+  status_saved text NOT NULL CHECK (status_saved IN ('Open','In review','Actioned','Closed')),
+  pdf          bytea NOT NULL,
+  size_bytes   integer NOT NULL,
+  created_by   text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS regulator_letters_event_idx
+  ON incident_desk.regulator_letters (event_type, event_id, created_at DESC);
 """
 
 _SELECT_STATUS = """SELECT event_type, event_id, status, owner, note, regulator, regulator_notified_on,
@@ -237,6 +256,76 @@ class StatusStore:
             if conn.execute(_UPSERT, params).fetchone() is None:
                 raise StatusConflict()
             conn.execute(_INSERT_HISTORY, params)
+
+    # --- regulator letters (close & notify) ---
+
+    _SELECT_LETTERS = """SELECT letter_id, event_type, event_id, title, regulator, status_saved,
+                                size_bytes, created_by, created_at
+                         FROM incident_desk.regulator_letters"""
+
+    def letters(self, event_type: str, event_id: str) -> list[dict[str, Any]]:
+        """The event's letters, newest first, without the PDF bytes."""
+        if not self.pool:
+            return []
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            return cur.execute(
+                self._SELECT_LETTERS + " WHERE event_type = %s AND event_id = %s"
+                " ORDER BY created_at DESC, letter_id DESC",
+                (event_type, event_id),
+            ).fetchall()
+
+    def letter_pdf(self, letter_id: UUID) -> bytes | None:
+        if not self.pool:
+            return None
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT pdf FROM incident_desk.regulator_letters WHERE letter_id = %s", (letter_id,)
+            ).fetchone()
+        return bytes(row[0]) if row else None
+
+    def add_letter(
+        self,
+        *,
+        letter_id: UUID,
+        event_type: str,
+        event_id: str,
+        title: str,
+        regulator: str | None,
+        template: str,
+        variables: dict[str, str],
+        status_saved: str,
+        pdf: bytes,
+        created_by: str,
+    ) -> dict[str, Any]:
+        """Insert the letter; a retried close&notify (same request_id) returns the stored letter."""
+        assert self.pool
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            row = cur.execute(
+                self._SELECT_LETTERS + " WHERE letter_id = %s", (letter_id,)
+            ).fetchone()
+            if row:
+                return row
+            return cur.execute(
+                """INSERT INTO incident_desk.regulator_letters
+                     (letter_id, event_type, event_id, title, regulator, template, variables,
+                      status_saved, pdf, size_bytes, created_by)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   RETURNING letter_id, event_type, event_id, title, regulator, status_saved,
+                             size_bytes, created_by, created_at""",
+                (
+                    letter_id,
+                    event_type,
+                    event_id,
+                    title,
+                    regulator,
+                    template,
+                    Jsonb(variables),
+                    status_saved,
+                    psycopg.Binary(pdf),
+                    len(pdf),
+                    created_by,
+                ),
+            ).fetchone()
 
 
 class _StoreDependency(LifespanDependency):

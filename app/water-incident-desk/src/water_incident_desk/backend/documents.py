@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from databricks.sdk import WorkspaceClient
 
-ROOT = "/Volumes/workshop_demo/water_utilities/raw"
+ROOT = "/Volumes/workspace/water_utilities/raw"
 _MAX_DEPTH = 4
 _TTL_S = 60
 _cache: tuple[float, list["VolumeFile"]] | None = None

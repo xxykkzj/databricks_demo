@@ -77,6 +77,6 @@ _Live URL:_ https://water-incident-desk-7474647348149750.aws.databricksapps.com
 - Original request: a dashboard, interaction to update status, and display of the PDFs landed in `/Volumes/workshop_demo/water_utilities/raw`, after a full data deep-dive and a proposal.
 - First version and primary action: register of 173 major events (breaks, storm overflows, chlorine cases, leak alert) with a suggested status, PDF viewer, dashboard and documents library. Primary action: save a status (owner, note, regulator date) to Lakebase. Design and decisions D1–D15 are in `ARCHITECTURE.md`.
 - Stated facts: Genie One is the attendee's business-context chat; Genie Code was retired (D13); this design wins where definitions disagree (D10).
-- Demo assumptions: synthetic data to 12 Nov 2026; the regulators (SA Health, EPA SA) are assumed; leak loss is an estimate; gold's pipe-risk tier counts the break it labels.
+- Demo assumptions: synthetic data to 12 Nov 2026; the regulators (SA Health, EPA SA, ESCOSA) are assumed; leak loss is an estimate; gold's pipe-risk tier counts the break it labels.
 - Checks: views C1–C9 pass (`docs/de-report.md`); typecheck and build pass; the deployed app renders as the attendee with Lakebase connected. Not yet observed: a saved status round-trip in the deployed app. Gold column comments are blocked on pipeline permission (D14).
 <!-- /workshop-brief -->

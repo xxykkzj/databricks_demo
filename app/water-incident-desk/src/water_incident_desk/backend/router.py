@@ -1,13 +1,16 @@
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, cast
+from uuid import UUID
 
 from fastapi import HTTPException, Query, Response
 
+from . import letters as reg_letters
 from . import queries as q
 from .core import Dependencies, create_router
 from .documents import ROOT, is_listed, list_pdfs, read_pdf
 from .models import (
+    CloseWithLetterOut,
     DashboardOut,
     DocumentOut,
     DocumentsOut,
@@ -18,6 +21,9 @@ from .models import (
     EventType,
     Fact,
     HistoryOut,
+    LetterIn,
+    LetterOut,
+    LetterPreviewOut,
     MetaOut,
     QueryOut,
     RegionOut,
@@ -46,7 +52,7 @@ FACT_QUERIES: dict[EventType, tuple[str, str]] = {
     "low_chlorine": ("Chlorine case", q.CHLORINE_FACTS),
     "leak_alert": ("Leak alert: gold_dma_nrw_daily", q.LEAK_FACTS),
 }
-REGISTER_QUERY = QueryOut(label="Register: adllabs_096.default.incident_events", sql=q.EVENTS)
+REGISTER_QUERY = QueryOut(label="Register: workspace.incident_desk.incident_events", sql=q.EVENTS)
 
 
 # --- helpers ---
@@ -83,6 +89,15 @@ def _find_row(ws, event_type: str, event_id: str) -> dict[str, Any]:
 def _merged(ws, store) -> list[EventOut]:
     saved = store.all()
     return [_event(r, saved.get((r["event_type"], r["event_id"]))) for r in run(ws, q.EVENTS)]
+
+
+def _letter_out(row: dict[str, Any]) -> LetterOut:
+    return LetterOut(
+        **{
+            **row,
+            "created_at": row["created_at"].astimezone(timezone.utc).isoformat(),
+        }
+    )
 
 
 def _day(value: str | None) -> str:
@@ -312,6 +327,7 @@ def get_event(event_type: EventType, event_id: str, ws: Dependencies.Client, sto
         series=series,
         items=items,
         history=history,
+        letters=[_letter_out(r) for r in store.letters(event_type, event_id)],
         status_saving=store.enabled,
         status_note=store.error,
         queries=queries,
@@ -352,6 +368,111 @@ def update_event_status(
     return _event(row, store.get(event_type, event_id))
 
 
+@router.get(
+    "/events/{event_type}/{event_id}/letter",
+    response_model=LetterPreviewOut,
+    operation_id="getLetterPreview",
+)
+def get_letter_preview(event_type: EventType, event_id: str, ws: Dependencies.Client, store: StoreDependency):
+    """The default template plus this event's variable values, for the editor and the live preview."""
+    row = _find_row(ws, event_type, event_id)
+    saved = store.get(event_type, event_id)
+    variables = reg_letters.build_variables(
+        row,
+        owner=saved.owner if saved else None,
+        regulator=row["regulator"],
+        notified_on=(saved.regulator_notified_on if saved else None) or date.today(),
+    )
+    return LetterPreviewOut(
+        template=reg_letters.DEFAULT_TEMPLATE,
+        variables=variables,
+        variable_help=dict(reg_letters.VARIABLES),
+    )
+
+
+@router.post(
+    "/events/{event_type}/{event_id}/letter",
+    response_model=CloseWithLetterOut,
+    operation_id="closeWithLetter",
+)
+def close_with_letter(
+    event_type: EventType,
+    event_id: str,
+    body: LetterIn,
+    ws: Dependencies.Client,
+    store: StoreDependency,
+    headers: Dependencies.Headers,
+):
+    """Close & notify: fill the template, render the letter, save the status Closed, link the letter."""
+    if not store.enabled:
+        raise HTTPException(status_code=503, detail=store.error or "Status saving is not available yet.")
+    row = _find_row(ws, event_type, event_id)
+    saved = store.get(event_type, event_id)
+    owner = (body.owner or (saved.owner if saved else None) or "").strip() or None
+    notified_on = body.regulator_notified_on or (saved.regulator_notified_on if saved else None) or date.today()
+    template = body.template or reg_letters.DEFAULT_TEMPLATE
+    variables = reg_letters.build_variables(
+        row, owner=owner, regulator=row["regulator"], notified_on=notified_on
+    )
+    try:
+        filled = reg_letters.fill(template, variables)
+    except reg_letters.TemplateError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The letter uses variables the app cannot fill: {exc}. Pick from the listed variables.",
+        )
+    user = headers.user_email or headers.user_name or "local developer"
+    pdf = reg_letters.render_pdf(body=filled, created_by=user, letter_id=body.request_id)
+
+    change = StatusChange(
+        event_type=event_type,
+        event_id=event_id,
+        status="Closed",
+        owner=owner,
+        note=(body.note or "").strip() or None,
+        regulator=row["regulator"],
+        regulator_notified_on=notified_on,
+        accepted_suggestion=row["suggested_status"] == "Closed",
+        expected_version=body.expected_version,
+        request_id=body.request_id,
+        from_status=saved.status if saved else row["suggested_status"],
+        user=user,
+    )
+    try:
+        store.save(change)
+    except StatusConflict:
+        raise HTTPException(status_code=409, detail="Someone else updated this event. Reload to see their change.")
+    letter = store.add_letter(
+        letter_id=body.request_id,
+        event_type=event_type,
+        event_id=event_id,
+        title=row["title"],
+        regulator=row["regulator"],
+        template=template,
+        variables=variables,
+        status_saved="Closed",
+        pdf=pdf,
+        created_by=user,
+    )
+    return CloseWithLetterOut(event=_event(row, store.get(event_type, event_id)), letter=_letter_out(letter))
+
+
+@router.get("/letters/{letter_id}/pdf", operation_id="getLetterPdf", response_class=Response, include_in_schema=False)
+def get_letter_pdf(letter_id: UUID, store: StoreDependency):
+    pdf = store.letter_pdf(letter_id)
+    if pdf is None:
+        raise HTTPException(status_code=404, detail="No such letter")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="regulator-letter-{letter_id}.pdf"',
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/documents", response_model=DocumentsOut, operation_id="listDocuments")
 def list_documents(ws: Dependencies.Client):
     index = {r["doc_path"]: r for r in run(ws, q.DOCUMENTS)}
@@ -379,7 +500,7 @@ def list_documents(ws: Dependencies.Client):
     return DocumentsOut(
         root=ROOT,
         documents=documents,
-        query=QueryOut(label="Document index: adllabs_096.default.incident_documents", sql=q.DOCUMENTS),
+        query=QueryOut(label="Document index: workspace.incident_desk.incident_documents", sql=q.DOCUMENTS),
     )
 
 

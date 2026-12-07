@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, FileX2, History, Lock } from "lucide-react";
+import { Check, FileX2, History, Lock, MailCheck } from "lucide-react";
 
 import {
   ApiError,
   getDashboardKey,
   getEventKey,
+  getLetterPreviewKey,
   listEventsKey,
+  useCloseWithLetter,
   useGetEventSuspense,
+  useGetLetterPreview,
   useUpdateEventStatus,
   type EventDetailOut,
   type EventOut,
+  type LetterOut,
+  type LetterPreviewOut,
 } from "@/lib/api";
 import selector from "@/lib/selector";
 import { EVENT_TYPES, STATUSES, fmtDate, fmtDateTime, fmtImpact, fmtReports, type Status } from "@/lib/desk";
@@ -135,6 +140,10 @@ export function EventDetail({ eventType, eventId }: { eventType: EventOut["event
           </div>
         )}
       </section>
+
+      {event.regulator ? (
+        <RegulatorLetters event={event} saving={data.status_saving} letters={data.letters} />
+      ) : null}
 
       <section aria-label="History">
         <SectionTitle>History</SectionTitle>
@@ -296,5 +305,220 @@ function StatusForm({ event, saving, note }: { event: EventOut; saving: boolean;
         ) : null}
       </div>
     </form>
+  );
+}
+
+/**
+ * Close & notify: the event's regulator letters, plus the one-action form that
+ * fills a template with this event's variables, renders the letter PDF, saves
+ * the status Closed and links the letter as the closure record.
+ */
+function RegulatorLetters({ event, saving, letters }: { event: EventOut; saving: boolean; letters: LetterOut[] }) {
+  const queryClient = useQueryClient();
+  const preview = useGetLetterPreview({
+    params: { event_type: event.event_type, event_id: event.event_id },
+    ...selector<LetterPreviewOut>(),
+  });
+  const [template, setTemplate] = useState<string | null>(null);
+  const [owner, setOwner] = useState(event.owner ?? "");
+  const [notified, setNotified] = useState(event.regulator_notified_on ?? "");
+  const [note, setNote] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+  const [letterUrl, setLetterUrl] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    setTemplate(null);
+    setOwner(event.owner ?? "");
+    setNotified(event.regulator_notified_on ?? "");
+    setNote("");
+    setLetterUrl(null);
+    setOutcome(null);
+    setRequestId(crypto.randomUUID());
+  }, [event.event_type, event.event_id]);
+
+  const closed = event.status === "Closed";
+  const canNotify = saving && !closed;
+
+  const mutation = useCloseWithLetter({
+    mutation: {
+      onSuccess: ({ data }) => {
+        setOutcome({ ok: true, text: "Closed and the letter is attached as the closure record." });
+        setNote("");
+        setRequestId(crypto.randomUUID());
+        setLetterUrl(`/api/letters/${data.letter.letter_id}/pdf`);
+        void queryClient.invalidateQueries({ queryKey: listEventsKey() });
+        void queryClient.invalidateQueries({ queryKey: getDashboardKey() });
+        void queryClient.invalidateQueries({ queryKey: getEventKey({ event_type: event.event_type, event_id: event.event_id }) });
+        void queryClient.invalidateQueries({ queryKey: getLetterPreviewKey({ event_type: event.event_type, event_id: event.event_id }) });
+      },
+      onError: (error) => {
+        const body = error instanceof ApiError ? (error.body as { detail?: string } | null) : null;
+        setOutcome({ ok: false, text: body?.detail ?? "Not sent. Check your connection and try again; nothing was changed." });
+      },
+    },
+  });
+
+  const variables = preview.data?.variables ?? {};
+  const templateText = template ?? preview.data?.template ?? "";
+  const known = new Set(Object.keys(variables));
+  const unknownVars = [...new Set([...templateText.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].filter((v) => !known.has(v));
+  const filled = templateText.replace(/\{(\w+)\}/g, (_m: string, k: string) => variables[k] ?? `{${k}}`);
+
+  function insertVariable(name: string) {
+    const token = `{${name}}`;
+    const el = areaRef.current;
+    if (!el) {
+      setTemplate(templateText + token);
+      return;
+    }
+    const start = el.selectionStart ?? templateText.length;
+    setTemplate(templateText.slice(0, start) + token + templateText.slice(el.selectionEnd ?? start));
+    el.focus();
+  }
+
+  function send() {
+    setOutcome(null);
+    mutation.mutate({
+      params: { event_type: event.event_type, event_id: event.event_id },
+      data: {
+        owner: owner.trim() || null,
+        note: note.trim() || null,
+        regulator_notified_on: notified || null,
+        template: templateText,
+        expected_version: event.version,
+        request_id: requestId,
+      },
+    });
+  }
+
+  return (
+    <section aria-label="Regulator correspondence" className="space-y-3 rounded-md border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <MailCheck className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <h3 className="text-sm font-semibold">Regulator correspondence — {event.regulator}</h3>
+      </div>
+
+      {letters.length ? (
+        <ul className="divide-y overflow-hidden rounded-md border bg-card text-sm">
+          {letters.map((l) => {
+            const url = `/api/letters/${l.letter_id}/pdf`;
+            return (
+              <li key={l.letter_id} className={cn("flex items-center gap-3 px-3 py-2", letterUrl === url && "bg-accent")}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium" title={l.title}>
+                    Notification letter · {l.regulator ?? "regulator"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {fmtDateTime(l.created_at)} · by {l.created_by} · status saved {l.status_saved}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant={letterUrl === url ? "secondary" : "outline"}
+                  onClick={() => setLetterUrl(url)}
+                  aria-pressed={letterUrl === url}
+                >
+                  {letterUrl === url ? "Showing letter" : "View letter"}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          No letters yet. Closing this incident with a letter records it here.
+        </p>
+      )}
+
+      {letterUrl ? <PdfViewer url={letterUrl} title="Regulator notification letter" /> : null}
+
+      {canNotify ? (
+        <form
+          className="space-y-3 border-t pt-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <fieldset disabled={mutation.isPending} className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="letter-owner">Owner</Label>
+              <Input id="letter-owner" value={owner} maxLength={80} placeholder="Who signs the letter" onChange={(e) => setOwner(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="letter-notified">{event.regulator} notified on</Label>
+              <Input
+                id="letter-notified"
+                type="date"
+                value={notified || new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setNotified(e.target.value)}
+                className="sm:w-48"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="letter-note">Note for the history</Label>
+              <Textarea id="letter-note" value={note} maxLength={2000} rows={2} placeholder="Recorded with the closure" onChange={(e) => setNote(e.target.value)} />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="letter-template">Letter template — placeholders fill from this event</Label>
+              <Textarea
+                id="letter-template"
+                ref={areaRef}
+                value={templateText}
+                rows={8}
+                className="font-mono text-xs"
+                placeholder={preview.isLoading ? "Loading template…" : "Letter wording"}
+                onChange={(e) => setTemplate(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(preview.data?.variable_help ?? {}).map(([name, help]) => (
+                  <button
+                    key={name}
+                    type="button"
+                    title={help}
+                    className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs hover:bg-accent"
+                    onClick={() => insertVariable(name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </fieldset>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => setShowPreview(!showPreview)} aria-expanded={showPreview}>
+                {showPreview ? "Hide preview" : "Preview letter"}
+              </Button>
+              <Button type="submit" size="sm" disabled={mutation.isPending || unknownVars.length > 0}>
+                <Check className="size-3.5" aria-hidden />
+                {mutation.isPending ? "Sending…" : `Close & notify ${event.regulator}`}
+              </Button>
+              <p className="text-xs text-muted-foreground">Saves Closed and attaches the letter as the closure record.</p>
+            </div>
+            {showPreview ? (
+              <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 text-xs whitespace-pre-wrap">{filled}</pre>
+            ) : null}
+            {unknownVars.length ? (
+              <p role="alert" className="text-xs text-destructive">
+                Unknown placeholders: {unknownVars.map((v) => `{${v}}`).join(", ")}. Pick from the chips above.
+              </p>
+            ) : null}
+            {outcome ? (
+              <p role="status" className={cn("text-xs", outcome.ok ? "text-success" : "text-destructive")}>
+                {outcome.text}
+              </p>
+            ) : null}
+          </div>
+        </form>
+      ) : closed ? (
+        <p className="text-xs text-muted-foreground">
+          This incident is closed. {letters.length ? "Its letters are listed above." : "It was closed without a letter."}
+        </p>
+      ) : null}
+    </section>
   );
 }

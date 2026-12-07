@@ -4,8 +4,8 @@
 -- A good threshold pair has false_alert_days = 0 and the earliest first_alert_leak_dma.
 WITH x AS (
   SELECT dma_id, obs_date, mnf_vs_peer_ratio_14d AS m, nrw_excess_vs_peer_pp_14d AS e
-  FROM adllabs_096.water_utilities_medallion.gold_dma_nrw_daily
-  WHERE obs_date >= date_add((SELECT min(obs_date) FROM adllabs_096.water_utilities_medallion.gold_dma_nrw_daily), 13)
+  FROM workspace.water_utilities_medallion.gold_dma_nrw_daily
+  WHERE obs_date >= date_add((SELECT min(obs_date) FROM workspace.water_utilities_medallion.gold_dma_nrw_daily), 13)
 ),
 thresholds AS (
   SELECT * FROM VALUES (1.05, 0.75), (1.06, 0.75), (1.06, 1.00), (1.07, 1.00), (1.10, 1.00) AS t(mnf_threshold, nrw_pp_threshold)
